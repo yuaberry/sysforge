@@ -40,9 +40,14 @@ sysforge daemon status  # deve responder: modo system (via socket)
 
 ## O que ele faz hoje
 
-- **Instalar Windows 11** (fluxo completo): checklist real com 9 sondagens → geração de `autounattend.xml` (respostas da instalação + bypass LabConfig) → cópia da ISO para pendrive Ventoy com progresso → **BootNext one-shot** → reboot direto no instalador. Um clique, ou `sysforge install --apply`.
+- **Instalar Windows 11** (fluxo completo, 3 métodos — todos com boot automático):
+  1. **Pendrive Ventoy** — copia a ISO + autounattend para o Ventoy → BootNext one-shot → reboot no instalador;
+  2. **Pendrive pequeno (≥ 6 GB)** — exporta só a edição escolhida (`install.esd`, compressão sólida oficial) e cria mídia FAT32 padrão: a mídia Pro cabe em ~5,7 GB e **qualquer firmware boota nativamente**;
+  3. **Partição dedicada (sem pendrive nenhum)** — cria partição FAT32 no espaço livre do disco, copia a mídia **para dentro dela**, cria entrada EFI (`efibootmgr -c -p N`) e arma o boot: a firmware inicia o instalador direto da partição.
+  Em todos: checklist real → autounattend (edição + bypass hardware antigo) → BootNext one-shot → **BootOrder intacto**.
 - **Ubuntu/Mint e outros**: a engenharia de mídia/checklist já é agnóstica de SO; o fluxo guiado por distro está no roadmap (`sysforge install --target ubuntu` → avisa honestamente o estado).
 - **Discos**: inventário real (`lsblk`/`udev`/`blkid`), serial, SMART honesto, guarda irreversível do disco do sistema (`SF-DISK-010`).
+- **Prevenção "instalação truncada"**: no método partição a mídia é verificada (loader + `install.esd` íntegros) **antes** de armarr qualquer boot, e o `autounattend` não apaga o disco automaticamente — assim a fonte da instalação nunca desaparece no meio do processo.
 - **Boot/UEFI**: classifica entradas (mortas, internas, removíveis), snapshot antes de mutações, reboot direto na BIOS via `OsIndications`.
 - **Doctor**: 11 verificações de ambiente, incluindo agente de diálogo polkit e headers de build.
 
