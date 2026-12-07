@@ -7,12 +7,14 @@
 
 pub mod checklist;
 pub mod diskboot;
+pub mod partmethod;
 pub mod smallusb;
 pub mod media;
 pub mod unattend;
 
 pub use checklist::{run_checklist, ChecklistItem, ItemStatus, WindowsChecklist};
 pub use diskboot::{readiness, prepare, arm_grub_next_boot, revert, DiskBootReadiness};
+pub use partmethod::{largest_gap, plan as partition_plan, prepare as partition_prepare, arm_boot_entry as partition_arm_boot, MIN_GAP_BYTES, prevention_note};
 pub use smallusb::{build as small_usb_build, plan as small_usb_plan, EDITIONS as SMALL_USB_EDITIONS, deps_ok as small_usb_deps};
 pub use media::{list_removable_media, copy_with_progress, RemovableMedia};
 pub use unattend::{generate_autounattend, UnattendConfig};

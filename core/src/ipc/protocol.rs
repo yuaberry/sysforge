@@ -54,6 +54,12 @@ pub const METHOD_INSTALL_DISK_REVERT: &str = "v1.install.disk_revert";
 /// Pendrive otimizado (4GB): monta mídia de boot DIRETA da edição escolhida.
 /// DESTRUTIVO no pendrive (apaga tudo dele) — confirm obrigatório.
 pub const METHOD_INSTALL_SMALL_USB_BUILD: &str = "v1.install.small_usb_build";
+/// Método PARTIÇÃO (sem pendrive): cria partição FAT32 no próprio disco
+/// e copia a mídia completa. Privilegiado (confirm).
+pub const METHOD_INSTALL_PARTITION_PREPARE: &str = "v1.install.partition_prepare";
+/// Cria a entrada EFI na partição e arma BootNext one-shot. Privilegiado.
+pub const METHOD_INSTALL_PARTITION_ARM_BOOT: &str = "v1.install.partition_arm_boot";
+
 /// Plano do pendrive otimizado (espaço/deps — read-only).
 pub const METHOD_INSTALL_SMALL_USB_PLAN: &str = "v1.install.small_usb_plan";
 
@@ -76,6 +82,8 @@ pub const PRIVILEGED_METHODS: &[&str] = &[
     METHOD_INSTALL_DISK_ARM,
     METHOD_INSTALL_DISK_REVERT,
     METHOD_INSTALL_SMALL_USB_BUILD,
+    METHOD_INSTALL_PARTITION_PREPARE,
+    METHOD_INSTALL_PARTITION_ARM_BOOT,
 ];
 
 /// Métodos que serão destrutivos no futuro (wipe/format/deploy) — recusados

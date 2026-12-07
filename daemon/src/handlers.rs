@@ -19,6 +19,7 @@ use sysforge_core::ipc::protocol::{
     METHOD_DISKS_LIST, METHOD_ECHO, METHOD_EFI_ENTRIES, METHOD_SYSTEM_INFO, METHOD_SYSTEM_POWEROFF,
     METHOD_INSTALL_DISK_READINESS, METHOD_INSTALL_DISK_PREPARE, METHOD_INSTALL_DISK_ARM, METHOD_INSTALL_DISK_REVERT,
     METHOD_INSTALL_SMALL_USB_BUILD, METHOD_INSTALL_SMALL_USB_PLAN,
+    METHOD_INSTALL_PARTITION_PREPARE, METHOD_INSTALL_PARTITION_ARM_BOOT,
     METHOD_SYSTEM_REBOOT, PROTOCOL_VERSION,
 };
 use sysforge_core::power;
@@ -208,6 +209,27 @@ fn handle(req: &Request, cfg: &Config, _peer: &Peer) -> Result<serde_json::Value
             let unattend = req.params.get("autounattend").and_then(|v| v.as_str()).map(std::path::PathBuf::from);
             let identity = sysforge_core::disk::DiskIdentity::probe(&exec, &dev)?;
             sysforge_core::windows::smallusb::build(&exec, &identity, edition, unattend.as_deref())
+        }
+
+        // ── Método PARTIÇÃO: mídia no próprio disco (sem pendrive) ──
+        METHOD_INSTALL_PARTITION_PREPARE => {
+            require_confirm(req)?;
+            let disk = require_str(req, "disk")?;
+            let size_bytes = req.params.get("size_bytes").and_then(|v| v.as_u64()).unwrap_or(0);
+            let edition: u32 = req.params.get("edition_index").and_then(|v| v.as_u64()).unwrap_or(4) as u32;
+            let p = sysforge_core::windows::partmethod::plan(&disk, size_bytes, edition)?;
+            if !p.fits || p.size_bytes > p.gap.bytes {
+                return Err(SysforgeError::new(ErrorDomain::Disk, 31, "Espaço livre insuficiente no disco")
+                    .with_technical(format!("livre {} bytes < necessário {}", p.gap.bytes, p.size_bytes))
+                    .with_recommendation(p.prevention_note.clone()));
+            }
+            sysforge_core::windows::partmethod::prepare(&exec, &disk, size_bytes, edition)
+        }
+        METHOD_INSTALL_PARTITION_ARM_BOOT => {
+            require_confirm(req)?;
+            let disk = require_str(req, "disk")?;
+            let n = req.params.get("partition_number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            sysforge_core::windows::partmethod::arm_boot_entry(&exec, &disk, n)
         }
 
         METHOD_BOOT_REMOVE_ENTRY => {

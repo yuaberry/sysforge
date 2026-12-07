@@ -51,6 +51,14 @@ export default function WindowsPage() {
     return () => clearInterval(t);
   }, []);
 
+  // Tamanhos do disco para os atalhos 1/4 e metade (reais, do lsblk).
+  const [diskGb, setDiskGb] = useState(0);
+  useEffect(() => {
+    backend<{ name: string; size: number }[]>('get_disks', {})
+      .then((ds) => { const root = ds.find((d) => d.size > 100 * 1024 ** 3); if (root) setDiskGb(Math.round(root.size / 1024 ** 3)); })
+      .catch(() => {});
+  }, []);
+
   const refreshMedia = () => {
     backend<RemovableMedia[]>('list_media', {})
       .then(setMedia)
@@ -227,6 +235,39 @@ export default function WindowsPage() {
     }
   }
 
+  /** MÉTODO PARTIÇÃO — cria partição FAT32 no próprio disco (sem pendrive).
+   *  Prevenção obrigatória: a mídia vai DENTRO da partição; o unattend NÃO
+   *  leva full-wipe (senão o setup apagaria o disco inteiro, inclusive a
+   *  partição-fonte, e a instalação ficaria sem fonte — "truncada"). */
+  async function launchPartition(sizeBytes: number) {
+    setAction({ kind: 'working', msg: 'Verificando espaço livre no disco…' });
+    if (!window.confirm(
+      `Criar uma partição de ${fmtBytes(sizeBytes)} no disco e instalar o Windows 11 a partir dela?\n\n` +
+      '• Nenhum arquivo seu é tocado — a partição usa apenas espaço NÃO ALOCADO\n' +
+      '• A mídia de instalação fica DENTRO da partição (nada em ~/Downloads)\n' +
+      '• O instalador NÃO apagará o disco automaticamente (você escolhe as partições — protege a mídia)\n' +
+      '• Ao reiniciar, a firmware boota a partição direto no instalador\n\nProsseguir?',
+    )) return;
+    try {
+      setAction({ kind: 'working', msg: 'Solicitando privilégio (polkit pode pedir sua senha)…' });
+      await daemonCall('ensure_system_daemon', {});
+      setAction({ kind: 'working', msg: 'Criando partição e copiando a mídia (install.esd — cache pronto, leva minutos)…' });
+      const r = await daemonCall('v1.install.partition_prepare', {
+        disk: '/dev/sda', size_bytes: sizeBytes, edition_index: 4, confirm: true,
+      });
+      if (r && typeof r === 'object' && (r as any).error) throw new Error((r as any).error.message);
+      const n = (r as any)?.partition_number ?? 0;
+      setAction({ kind: 'ok', msg: `Partição ${(r as any)?.partition ?? ''} pronta — mídia verificada dentro dela.` });
+      setAction({ kind: 'working', msg: 'Criando entrada de boot e armando…' });
+      const arm = await daemonCall('v1.install.partition_arm_boot', { disk: '/dev/sda', partition_number: n, confirm: true });
+      if (arm && typeof arm === 'object' && (arm as any).error) throw new Error((arm as any).error.message);
+      setAction({ kind: 'ok', msg: `Boot automático armado (${(arm as any)?.entry_id ?? '?'}) — reiniciando em 5s…` });
+      setCd({ mode: 'reboot', secs: 5 });
+    } catch (e) {
+      setAction({ kind: 'err', error: toBackendError(e) });
+    }
+  }
+
   const usbEntry = efi.state === 'ok' ? efi.data.entries.find(
     (e) => (e.name.toLowerCase().includes('usb') || e.name.toLowerCase().includes('removable')) &&
            (e.device_path ?? '').includes('VenMsg')
@@ -387,6 +428,51 @@ export default function WindowsPage() {
             <p className="dim">
               O único caminho que <b>completa a instalação</b> é mídia de boot FAT32 padrão num
               pendrive — é o que o botão principal prepara automaticamente.
+            </p>
+          </Card>
+
+          {/* CARD: método PARTIÇÃO — sem pendrive, usando o próprio disco */}
+          <Card title="Sem pendrive — Partição dedicada no disco" tag="métido disco">
+            <p className="dim">
+              Cria uma partição FAT32 no <b>espaço não alocado</b> do disco, copia a mídia de boot
+              inteira para dentro dela e cria a entrada de boot — a firmware inicia o instalador
+              direto dessa partição. Nenhum arquivo existente é tocado.
+            </p>
+            <p className="hint">
+              ⚠️ <b>Prevenção:</b> a mídia fica DENTRO da partição (nunca em ~/Downloads) e o instalador
+              <b> não apaga o disco automaticamente</b> — você escolhe as partições na tela do instalador,
+              e a partição da mídia fica intacta. Assim a instalação nunca fica sem fonte.
+            </p>
+            <div className="form-row">
+              <label>Tamanho</label>
+              <input
+                type="number"
+                min={6}
+                defaultValue={8}
+                id="part-gb"
+                style={{ width: 90, background: 'var(--bg-elev)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 10px' }}
+              />
+              <span className="dim">GB (mínimo 6)</span>
+              <button onClick={() => { const el = document.getElementById('part-gb') as HTMLInputElement | null; if (el && diskGb) { el.value = String(Math.round(diskGb / 4)); } }}>¼ do disco</button>
+              <button onClick={() => { const el = document.getElementById('part-gb') as HTMLInputElement | null; if (el && diskGb) { el.value = String(Math.round(diskGb / 2)); } }}>½ do disco</button>
+            </div>
+            {diskGb > 0 && <p className="foot-note">Disco detectado: {diskGb} GB · ¼ = {Math.round(diskGb / 4)} GB · ½ = {Math.round(diskGb / 2)} GB</p>}
+            <div className="btn-row">
+              <button
+                className="btn-primary"
+                onClick={() => {
+                  const el = document.getElementById('part-gb') as HTMLInputElement | null;
+                  const gb = el ? Number(el.value) : 8;
+                  if (gb < 6) { setAction({ kind: 'err', error: { code: 'SF-DISK-021', message: 'A mídia precisa de 6 GB ou mais' } }); return; }
+                  void launchPartition(gb * 1024 ** 3);
+                }}
+              >
+                🧱 Criar partição e instalar Windows 11
+              </button>
+            </div>
+            <p className="foot-note">
+              Se o disco não tiver espaço livre suficiente (ex.: partição do sistema ocupando tudo),
+              o app informa com o número exato — encolher a partição em uso exige outra mídia de boot.
             </p>
           </Card>
 
