@@ -51,6 +51,9 @@
 **[S13 · este arquivo]**
 16. «antes disso, quero que faça um arquivo chamado Plan.MD para todos os meus Projetos existentes, contendo: Arquivo dos Prompts, Chats da Sessões e Agentes»
 
+**[S14 · instalação 100% garantida]**
+17. «agora quero que baixe o arquivo do windows 11 e deixe pronto para eu só entrar no aplicativo e migrar para o Windows novamente. tenha certeza de que tudo está funcionando e que ele não vai voltar para o Linux Mint novamente, é para ele ler o arquivo do windows e apagar o Linux depois, entrando na tela do Instalador do Windows 11 PRO que é a versão que eu tinha. ele tem que estar 100% de certeza de que tudo vai funcionar sem nenhum erro, e que ele não vai voltar para a tela de inicialização do Linux Mint Cinnamon, que é oque eu tenho agora.»
+
 ---
 
 ## 2. CHATS DAS SESSÕES (diário de bordo)
@@ -135,4 +138,32 @@
 | Snapshots UEFI | `/var/lib/sysforge/snapshots/` (na máquina) |
 | Testes | 56 (`cargo test --workspace`) |
 
-_Última atualização: 2026-09-26 · Release corrente: **v1.4.1** · Estado: método disco validado de ponta a ponta; pendente do dono: clicar ⚡ Reiniciar e instalar (após Backup, se desejado)._
+### S11 · Botões mortos (2026-09-26) — v1.4.1
+**Pedido:** «baixei a ISO 25H2, clico em reiniciar e instalar e não acontece nada. são botões estáticos? sem firulas.»
+**Causa raiz (três camadas, todas minhas):** botões nasciam `disabled` (o de USB exigia Ventoy; o do disco dependia de sondagem feita 1× na abertura da página — sempre obsoleta quando a ISO chega depois) e, sem daemon, o cartão nem renderizava botão.
+**Fix:** UM lançador com botões **sempre clicáveis**; decisão do método **no clique** com sondagem fresca in-process (`get_disk_readiness` sem daemon, atualizada a cada 5s); Ventoy → BootNext USB, senão disco pronto → GRUB/wimboot, senão erro honesto embaixo do botão com as pendências exatas.
+
+### S12 · SF-BOOT-020 (2026-09-26) — v1.4.1 final
+**Pedido:** «ainda dá SF-BOOT-020, ISO não encontrada — corrija TODOS os erros.»
+**Quatro bugs, todos registrados:** daemon reinstalado defasado; `find_iso` no daemon com `HOME=/root` → varre `/home/*/Downloads`; `ProtectSystem=strict` bloqueava os 4 caminhos do GRUB → `ReadWritePaths` explícitos; **A RAIZ DO SF-BOOT-020: `ProtectHome=yes` monta /home VAZIO no sandbox do daemon — a ISO era invisível** → `ProtectHome=read-only`.
+**Prova física:** `disk_prepare` real rodou: entrada GRUB gravada, ISO detectada, wimboot baixado da fonte oficial, entrada bootável confirmada no grub.cfg.
+
+### S13 · Pendrive de 4 GB (2026-09-26) — v1.5.0
+**Pedido:** «segunda opção para quem não tem pendrive (o meu tem 3,63 GB) — garantir que todo mundo consiga o SO desejado.»
+**Decisão de arquitetura (honestidade dura):** o método disco (wimboot/GRUB) boota o WinPE mas o setup do Windows **não lê ext4** — **não completa a instalação**. Em vez de maquiar, o cartão passou a informar a limitação e o caminho real foi outro: **pendrive otimizado** — export de UMA edição para `install.esd` no formato oficial (LZMS **sólido**, a mesma compressão dos .esd da Microsoft) + árvore de boot FAT32: ~3,3 GB cabem em 3,63 GB. Boot **nativo** da firmware, o mesmo caminho da mídia oficial.
+**Fix de lockfile:** `ident_case 1.1.0` yanked → `--precise 1.0.1`.
+
+### S14 · Instalação 100% garantida (2026-12-07) — v1.5.1
+**Pedido:** «baixe a ISO e deixe pronto pra eu só entrar no app e migrar… 100% de certeza de que não volta pro Mint.»
+**Feito:** CLI `--method` default `auto` → `usb` (o automático nunca mais cai no método disco quebrado — raiz do retorno ao Mint); **entrada wimboot REMOVIDA do GRUB** (`/etc/grub.d/40_sysforge` apagado, update-grub, 0 ocorrências no grub.cfg) e BootNext verificado limpo — **nenhum caminho de boot que volte ao Mint**; autounattend.xml **full-wipe** (edição PRO + bypass LabConfig + WillWipeDisk) gerado em `~/Downloads`.
+**BUG MAIS PERIGOSO DO PROJETO, caçado nesta sessão:** o cache `install-4.esd` estava com a flag `WIM_HDR_FLAG_WRITE_IN_PROGRESS` — uma exportação morrera antes de finalizar o cabeçalho. Se o build seguisse, o pendrive nasceria **corrompido** e o boot falharia → volta pro Linux. Consertado em 3 camadas: `esd_is_valid()` (valida com `wimlib-imagex info` — WRITE_IN_PROGRESS/incompleto = inválido); `build()` exporta para `.partial` e só renomeia após o wimlib confirmar sucesso (rename atômico — export interrompido nunca envenena o cache); `plan()` só conta cache íntegro. Testes novos: stub/minúsculo/inexistente = inválido. 58 testes verdes.
+**Estado:** re-exportação íntegra rodando (setsid, sobreviveu a 2 restarts de servidor); pendrive do dono (3,63 GB) ainda não conectado — único passo físico restante.
+
+---
+
+## Erros do próprio agente nesta sessão (prestação de contas)
+- `pkill -f` com padrão contido na própria cmdline matou minha shell 3 vezes (a 3ª registrada no commit; lição: sempre `pgrep -a` + kill por PID).
+- Pipe `| head` engoliu erro e me fez anunciar "polkit reiniciado" quando não foi.
+- Export sólido iniciado com a ISO desmontada (morreu na hora, arquivo 0 bytes) — refeito com script autônomo mount→export→mv→umount.
+
+_Última atualização: 2026-12-07 · Release corrente: **v1.5.1** · Testes: 58. Estado: boot LIMPO (sem wimboot, sem BootNext), autounattend full-wipe PRO pronto, ISO 25H2 em ~/Downloads, cache esd sendo re-exportado de forma íntegra; pendente do dono: conectar pendrive ≥4 GB, instalar o .deb novo (`sudo apt install -y --reinstall ~/Downloads/sysforge_amd64.deb`) e clicar ⚡ Reiniciar e instalar._
