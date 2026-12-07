@@ -129,9 +129,26 @@ export default function WindowsPage() {
       // ---- PASSO 2: pendrive conectado mas não pronto → preparar otimizado ----
       if (stickReady && isoReady && diskNow.ready) {
         const stick = mediaNow.find((m) => m.size_bytes > 3_000_000_000)!;
+        // Plano ANTES de qualquer confirmação: espaço real vs necessário.
+        setAction({ kind: 'working', msg: 'Calculando espaço necessário no pendrive…' });
+        const planR = await daemonCall('v1.install.small_usb_plan', { device: stick.path, edition_index: 4 })
+          .catch((e) => { setAction({ kind: 'err', error: toBackendError(e) }); return null; });
+        if (!planR) return;
+        if (!planR['fits']) {
+          setAction({
+            kind: 'err',
+            error: {
+              code: 'SF-DISK-021',
+              message: `Pendrive sem espaço: ${fmtBytes(planR['stick_size_bytes'] as number)} disponíveis — a mídia de boot do Windows 11 Pro precisa de ${fmtBytes(planR['total_needed_bytes'] as number)}.`,
+              recommendation: 'Use um pendrive maior (8 GB ou mais). A mídia precisa caber INTEIRA — não existe instalação completa do Windows 11 em 4 GB.',
+            },
+          });
+          return;
+        }
         if (!window.confirm(
-          `Preparar pendrive ${stick.name} (${fmtBytes(stick.size_bytes)}) e reiniciar para instalar Windows 11?\n\n` +
-          'Isto APAGA TODO O CONTEÚDO do pendrive e cria uma mídia de boot direta.\n' +
+          `Preparar pendrive ${stick.name} (${fmtBytes(stick.size_bytes)}) e reiniciar para instalar Windows 11 Pro?\n\n` +
+          `Mídia de boot: ${fmtBytes(planR['total_needed_bytes'] as number)} (boot ${fmtBytes(planR['boot_tree_bytes'] as number)} + instalação).\n` +
+          'Isto APAGA TODO O CONTEÚDO do pendrive e cria uma mídia de boot direta, padrão Microsoft.\n' +
           'Seu computador NÃO é tocado até você reiniciar com o pendrive conectado.\n\nProsseguir?',
         )) return;
 
@@ -172,7 +189,7 @@ export default function WindowsPage() {
       // ---- PASSO 3: nada pronto → erro honesto com o que falta ----
       const faltas: string[] = [];
       if (!isoReady) faltas.push('ISO do Windows 11 não encontrada em ~/Downloads (baixe em microsoft.com)');
-      if (!stickReady) faltas.push('Nenhum pendrive ≥ 4 GB conectado');
+      if (!stickReady) faltas.push('Nenhum pendrive conectado (precisa de 6 GB ou mais para a mídia de boot do Windows 11)');
       if (diskNow && !diskNow.ready && diskNow.blockers.length > 0) {
         faltas.push(...diskNow.blockers);
       }
@@ -184,7 +201,7 @@ export default function WindowsPage() {
           message: 'Ainda não há um caminho pronto para instalar o Windows 11.',
           recommendation: faltas.length > 0
             ? 'Faltando: ' + faltas.join(' · ')
-            : 'Conecte um pendrive ≥ 4 GB e baixe a ISO do Windows 11 para ~/Downloads.',
+            : 'Conecte um pendrive (6 GB ou mais) e baixe a ISO do Windows 11 para ~/Downloads.',
         },
       });
       return;
@@ -240,7 +257,7 @@ export default function WindowsPage() {
           <span className="sep">|</span>
           <div className="status-item">
             <span className="dot" style={{ background: stickReady ? '#3ddc84' : '#ff5c6c' }}></span>
-            <span>{stickReady ? 'Pendrive ≥ 4 GB conectado' : 'Nenhum pendrive grande o suficiente'}</span>
+            <span>{stickReady ? 'Pendrive conectado' : 'Nenhum pendrive (ou menor que 6 GB)'}</span>
           </div>
           <span className="sep">|</span>
           <div className="status-item">
@@ -268,7 +285,7 @@ export default function WindowsPage() {
               <div className={`step ${stickReady ? 'done' : 'pending'}`}>
                 <span className="step-num">2</span>
                 <div>
-                  <strong>Conectar um pendrive ≥ 4 GB</strong>
+                  <strong>Conectar um pendrive (6 GB ou mais)</strong>
                   <p className="dim">O SYSFORGE cria a mídia de boot direta nele (apaga o pendrive).</p>
                 </div>
               </div>
@@ -291,7 +308,7 @@ export default function WindowsPage() {
               </button>
               {!canLaunch && (
                 <p className="hint">
-                  O botão fica ativo quando a ISO e um pendrive ≥ 4 GB estiverem prontos.
+                  A mídia de boot do Windows 11 Pro precisa de 5,7 GB — pendrive de 6 GB ou mais (a janela mostra o tamanho exato).
                 </p>
               )}
             </div>

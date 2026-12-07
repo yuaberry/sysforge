@@ -34,6 +34,9 @@ pub struct SmallUsbPlan {
     pub edition_index: u32,
     pub edition_name: String,
     pub boot_tree_bytes: u64,
+    /// Tamanho REAL necessário (árvore de boot + instalação) — a UI recusa
+    /// com este número, não com estimativa.
+    pub total_needed_bytes: u64,
     pub esd_cached: bool,
     pub fits: bool,
 }
@@ -114,6 +117,7 @@ pub fn plan(stick: &str, edition_index: u32) -> Result<SmallUsbPlan, SysforgeErr
         edition_index,
         edition_name: edition,
         boot_tree_bytes,
+        total_needed_bytes: boot_tree_bytes + esd_size,
         esd_cached,
         fits: stick_size > (boot_tree_bytes + esd_size),
     })
@@ -286,6 +290,7 @@ mod tests {
         let plan = SmallUsbPlan {
             stick: "/dev/sdz".into(), stick_size_bytes: 3_900_000_000, edition_index: 4,
             edition_name: "Pro".into(), boot_tree_bytes: 1_300_000_000,
+            total_needed_bytes: 1_300_000_000 + 2_600_000_000,
             esd_cached: true, fits: false,
         };
         // 3,9GB < 1,3 + 2,8 estimados: não cabe com margem -> fits=false é o certo
