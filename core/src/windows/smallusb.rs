@@ -96,10 +96,12 @@ pub fn plan(stick: &str, edition_index: u32) -> Result<SmallUsbPlan, SysforgeErr
     let edition = EDITIONS.iter().find(|(i, _)| *i == edition_index)
         .map(|(_, n)| n.to_string())
         .ok_or_else(|| SysforgeError::new(ErrorDomain::Boot, 42, format!("Edição {edition_index} inválida — use 1 (Home) ou 4 (Pro)")))?;
-    let esd_path = std::path::Path::new(WORK_DIR).join(format!("install-{edition_index}.esd"));
-    let esd_cached = esd_path.exists();
+    let esd_path = esd_final_path(edition_index);
+    // Cache SÓ conta se estiver ÍNTEGRO — arquivo com flag WRITE_IN_PROGRESS
+    // (export morto no meio) produziria pendrive corrompido e boot falho.
+    let esd_cached = esd_is_valid(&esd_path);
     let stick_size = fs_bytes(Path::new(stick));
-    // Cache existe = tamanho REAL (promessa verdadeira); senão estimativa
+    // Cache válido = tamanho REAL (promessa verdadeira); senão estimativa
     // honesta da compressão SÓLIDA oficial (~2,6 GB p/ edição Pro).
     let esd_size = if esd_cached {
         std::fs::metadata(&esd_path).map(|m| m.len()).unwrap_or(3_000_000_000)
@@ -115,6 +117,30 @@ pub fn plan(stick: &str, edition_index: u32) -> Result<SmallUsbPlan, SysforgeErr
         esd_cached,
         fits: stick_size > (boot_tree_bytes + esd_size),
     })
+}
+
+/// Caminho final do cache (usado pelo build).
+pub fn esd_final_path(edition_index: u32) -> std::path::PathBuf {
+    std::path::Path::new(WORK_DIR).join(format!("install-{edition_index}.esd"))
+}
+
+/// true quando o esd existe E está íntegro (wimlib valida cabeçalho+tabelas).
+/// Um export morto no meio deixa WRITE_IN_PROGRESS — detectamos e refazemos.
+pub fn esd_is_valid(p: &Path) -> bool {
+    if !p.exists() || std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) < 100_000_000 {
+        return false;
+    }
+    let exec = Executor::default();
+    let spec = CommandSpec::new("wimlib-imagex")
+        .arg("info")
+        .arg(p.display().to_string())
+        .timeout(std::time::Duration::from_secs(120));
+    match exec.run_readonly(spec) {
+        Ok(r) => r.success()
+            && !r.stderr.contains("WIM_HDR_FLAG_WRITE_IN_PROGRESS")
+            && !r.stderr.contains("incomplete"),
+        Err(_) => false,
+    }
 }
 
 /// Executa o build completo no pendrive. DESTRUTIVO no pendrive (apaga tudo dele).
@@ -136,26 +162,36 @@ pub fn build(
     let iso = source_iso().expect("plan validou a ISO");
     std::fs::create_dir_all(WORK_DIR)?;
 
-    // 1. ISO montada read-only
+    // 1. ISO montada read-only (a árvore de boot vem dela)
     mount_iso(exec, &iso)?;
 
-    // 2. install.esd da edição escolhida (com cache)
-    let esd = std::path::Path::new(WORK_DIR).join(format!("install-{edition_index}.esd"));
-    if !esd.exists() {
+    // 2. install.esd da edição escolhida — cache VALIDADO (íntegro).
+    //    Export interrompido NUNCA envenena o cache: escrevemos em .partial
+    //    e só renomeamos para o nome final após o wimlib confirmar sucesso.
+    let esd = esd_final_path(edition_index);
+    if !esd_is_valid(&esd) {
+        let esd_tmp = std::path::Path::new(WORK_DIR).join(format!("install-{edition_index}.esd.partial"));
+        let _ = std::fs::remove_file(&esd_tmp); // parcial velho = lixo
         let spec = CommandSpec::new("wimlib-imagex")
             .arg("export")
             .arg(format!("{ISO_MOUNT}/sources/install.wim"))
             .arg(edition_index.to_string())
-            .arg(esd.display().to_string())
+            .arg(esd_tmp.display().to_string())
             .arg("--compress=LZMS")
             .arg("--solid")  // compressão sólida oficial (install.esd da MS): ~20% menor — sem isto NÃO cabe em 4GB
             .env("WIMLIB_IMAGEX_USE_UTF8", "1")
-            .timeout(std::time::Duration::from_secs(60 * 60 * 2));
+            .timeout(std::time::Duration::from_secs(60 * 60 * 4));
         let r = exec.run_low_risk(spec)?;
         if !r.success() {
             umount_silent(exec, ISO_MOUNT);
+            let _ = std::fs::remove_file(&esd_tmp);
             return Err(SysforgeError::command_failed("wimlib-imagex export", &[], r.exit_code, &r.stderr));
         }
+        // Renomeia só depois do sucesso — o cache final é sempre íntegro.
+        std::fs::rename(&esd_tmp, &esd).map_err(|e| {
+            SysforgeError::new(ErrorDomain::Io, 51, "Falha ao finalizar o cache install.esd")
+                .with_technical(e.to_string())
+        })?;
     }
 
     // 3. Apaga e formata o pendrive — DESTRUTIVO com todas as guardas da casa.
@@ -254,5 +290,16 @@ mod tests {
         };
         // 3,9GB < 1,3 + 2,8 estimados: não cabe com margem -> fits=false é o certo
         assert!(!plan.fits, "estimativa conservadora nunca promete pendrive pequeno demais");
+    }
+
+    #[test]
+    fn corrupt_or_missing_cache_is_never_valid() {
+        // Cache inexistente → inválido (build re-exporta).
+        assert!(!esd_is_valid(Path::new("/var/lib/sysforge/smallusb/nao-existe.esd")));
+        // Arquivo minúsculo → inválido (proteção contra stub/0-byte).
+        let tmp = std::env::temp_dir().join(format!("sysforge-test-stub-{}.esd", std::process::id()));
+        std::fs::write(&tmp, b"stub").unwrap();
+        assert!(!esd_is_valid(&tmp), "stub não pode passar por cache válido");
+        std::fs::remove_file(&tmp).ok();
     }
 }

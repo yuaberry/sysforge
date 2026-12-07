@@ -226,26 +226,26 @@ mídia/checklist já é agnóstica de SO; falta o autoboot por distro.",
         }
     }
 
-    // 3.5 MÉTODO DISCO (sem pendrive): ISO em disco + GRUB/wimboot.
-    if opts.apply && opts.method != "usb" {
+    // 3.5 MÉTODO DISCO (sem pendrive) — REMOVIDO DO FLUXO AUTOMÁTICO.
+    // Prova de campo: o wimboot/GRUB abre o WinPE, mas o setup do Windows
+    // NÃO lê partições ext4 — não encontra o install.wim e volta pro Linux.
+    // Só existe se o usuário escolher EXPLICITAMENTE --method disk (com aviso).
+    if opts.apply && opts.method == "disk" {
         let ready = sysforge_core::windows::diskboot::readiness();
-        let usb_ativo = read_efi_state(&Executor::default()).ok().and_then(|s| s.usb_entry_id().map(|_| true)).unwrap_or(false);
-        let use_disk = opts.method == "disk" || (opts.method == "auto" && !usb_ativo && ready.ready);
-        if use_disk {
-            println!("\n  {} MÉTODO DISCO — sem pendrive: ISO em disco + GRUB carrega o instalador na RAM (wimboot)", ui::tag_info(color));
-            if !ready.ready {
-                for b in &ready.blockers {
-                    println!("  {} {}", ui::tag_fail(color), b);
-                }
-                return Err(SysforgeError::new(ErrorDomain::Boot, 21, "Método disco não está pronto"));
+        println!("\n  {} AVISO: método disco NÃO completa a instalação (setup não lê ext4).", ui::tag_warn(color));
+        println!("      Para instalar de verdade, use um pendrive ≥ 4 GB (mídia de boot direta).");
+        if !ready.ready {
+            for b in &ready.blockers {
+                println!("  {} {}", ui::tag_fail(color), b);
             }
-            let sock = ensure_system_daemon(color)?;
-            let mut client = YuaClient::connect(&sock)?;
-            client.call_interactive(METHOD_INSTALL_DISK_PREPARE, json!({"confirm": true}))?;
-            println!("  {} entrada GRUB criada + wimboot garantido", ui::tag_ok(color));
-            client.call_interactive(METHOD_INSTALL_DISK_ARM, json!({"confirm": true}))?;
-            println!("  {} próximo boot: DIRETO no instalador do Windows 11 (grub-reboot one-shot)", ui::tag_ok(color));
+            return Err(SysforgeError::new(ErrorDomain::Boot, 21, "Método disco não está pronto"));
         }
+        let sock = ensure_system_daemon(color)?;
+        let mut client = YuaClient::connect(&sock)?;
+        client.call_interactive(METHOD_INSTALL_DISK_PREPARE, json!({"confirm": true}))?;
+        println!("  {} entrada GRUB criada + wimboot garantido", ui::tag_ok(color));
+        client.call_interactive(METHOD_INSTALL_DISK_ARM, json!({"confirm": true}))?;
+        println!("  {} próximo boot: DIRETO no instalador do Windows 11 (grub-reboot one-shot)", ui::tag_ok(color));
     }
 
     // 4. Ação final automática: reboot ou poweroff — o firmware consome o

@@ -87,7 +87,7 @@ enum Commands {
         poweroff: bool,
         /// Método: usb (Ventoy — padrão com pendrive) · disk (SEM pendrive:
         /// ISO em disco + GRUB/wimboot) · auto (escolhe o que estiver pronto)
-        #[arg(long, default_value = "auto")]
+        #[arg(long, default_value = "usb")]
         method: String,
     },
     /// Mostra as últimas linhas do log do SYSFORGE
