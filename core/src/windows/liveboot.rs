@@ -41,18 +41,7 @@ menuentry "{ENTRY_TITLE}" {{
     )
 }
 
-/// Escreve a entrada, atualiza o GRUB e arma o próximo boot nela.
-pub fn prepare(exec: &Executor) -> Result<serde_json::Value, SysforgeError> {
-    let iso = find_gparted_iso().ok_or_else(|| {
-        SysforgeError::new(
-            ErrorDomain::Dep,
-            73,
-            "ISO do GParted Live não encontrada em ~/Downloads",
-        )
-        .with_recommendation(format!("Baixe em {GPARTED_DOWNLOAD_URL} (~0,7 GB)."))
-    })?;
-
-    // Normaliza GRUB_DEFAULT para UMA linha `saved` e devolve o texto novo.
+// Normaliza GRUB_DEFAULT para UMA linha `saved` e devolve o texto novo.
 /// BUG REAL (pego em campo): /etc/default/grub pode ter GRUB_DEFAULT=0
 /// (linha 6, do Mint) E GRUB_DEFAULT=saved (linha 42) — com duplicata o
 /// grub-mkconfig usa a primeira e IGNORA o saved: o grub-reboot arma, o
