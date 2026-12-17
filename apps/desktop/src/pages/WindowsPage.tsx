@@ -236,6 +236,28 @@ export default function WindowsPage() {
     }
   }
 
+  /** FASE 1 SEM PENDRIVE: entrada GRUB para bootar a ISO do GParted direto do HD
+   *  (findiso). Para quem não tem pendrive ou cujo pendrive está defeituoso. */
+  async function launchGpartedHd() {
+    if (!window.confirm(
+      'Preparar o boot do GParted Live DIRETO do HD (sem usar pendrive)?\n\n' +
+      'Isto cria uma entrada no menu do GRUB que carrega a ISO de ~/Downloads.\n' +
+      'Ao reiniciar, o GParted abre — reduza a partição do sistema para criar espaço livre.\n' +
+      'Nada no seu sistema é alterado; a entrada pode ser removida depois.\n\nProsseguir?',
+    )) return;
+    try {
+      setAction({ kind: 'working', msg: 'Solicitando privilégio (polkit pode pedir sua senha)…' });
+      await daemonCall('ensure_system_daemon', {});
+      setAction({ kind: 'working', msg: 'Escrevendo entrada de boot no GRUB…' });
+      const r = await daemonCall('v1.install.grub_live_prepare', { confirm: true });
+      if (r && typeof r === 'object' && (r as any).error) throw new Error((r as any).error.message);
+      setAction({ kind: 'ok', msg: 'Entrada GRUB criada e próximo boot armado — ao reiniciar, entra no GParted Live (do HD, sem pendrive).' });
+      setCd({ mode: 'reboot', secs: 5 });
+    } catch (e) {
+      setAction({ kind: 'err', error: toBackendError(e) });
+    }
+  }
+
   /** FASE 1 (pendrive de 4 GB): grava o GParted Live no pendrive para o usuário
    *  liberar espaço encolhendo a partição do sistema. Depois disso, o método
    *  PARTIÇÃO (cartão acima) passa a ter espaço e completa a instalação. */
@@ -498,8 +520,11 @@ export default function WindowsPage() {
               </select>
             </div>
             <div className="btn-row">
+              <button className="btn-primary" onClick={() => launchGpartedHd()}>
+                🖥️ Boot do GParted pelo próprio HD (sem pendrive)
+              </button>
               <button disabled={!smallStick} onClick={() => launchGparted()}>
-                💿 Gravar GParted Live no pendrive e reiniciar
+                💿 Gravar no pendrive (alternativa)
               </button>
             </div>
             <p className="foot-note">

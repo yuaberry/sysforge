@@ -21,6 +21,7 @@ use sysforge_core::ipc::protocol::{
     METHOD_INSTALL_SMALL_USB_BUILD, METHOD_INSTALL_SMALL_USB_PLAN,
     METHOD_INSTALL_PARTITION_PREPARE, METHOD_INSTALL_PARTITION_ARM_BOOT,
     METHOD_INSTALL_GPARTED_STICK,
+    METHOD_INSTALL_GRUB_LIVE_PREPARE, METHOD_INSTALL_GRUB_LIVE_REVERT,
     METHOD_SYSTEM_REBOOT, PROTOCOL_VERSION,
 };
 use sysforge_core::power;
@@ -239,6 +240,17 @@ fn handle(req: &Request, cfg: &Config, _peer: &Peer) -> Result<serde_json::Value
             let dev = require_str(req, "device")?;
             let identity = sysforge_core::disk::DiskIdentity::probe(&exec, &dev)?;
             sysforge_core::windows::resizeusb::write_stick(&exec, &identity)
+        }
+
+        // ── Boot de ISO live pelo GRUB (sem pendrive) ──
+        METHOD_INSTALL_GRUB_LIVE_PREPARE => {
+            require_confirm(req)?;
+            sysforge_core::windows::liveboot::prepare(&exec)
+        }
+        METHOD_INSTALL_GRUB_LIVE_REVERT => {
+            require_confirm(req)?;
+            sysforge_core::windows::liveboot::revert(&exec)?;
+            Ok(json!({ "reverted": true }))
         }
 
         METHOD_BOOT_REMOVE_ENTRY => {

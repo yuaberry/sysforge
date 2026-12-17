@@ -64,6 +64,12 @@ pub const METHOD_INSTALL_PARTITION_ARM_BOOT: &str = "v1.install.partition_arm_bo
 /// espaço no disco. DESTRUTIVO no pendrive — confirm obrigatório.
 pub const METHOD_INSTALL_GPARTED_STICK: &str = "v1.install.gparted_stick";
 
+/// Boot de ISO live pelo GRUB (SEM pendrive): escreve entrada + arma next-boot.
+/// Privilegiado.
+pub const METHOD_INSTALL_GRUB_LIVE_PREPARE: &str = "v1.install.grub_live_prepare";
+/// Reverte a entrada de boot live (restaura boot normal).
+pub const METHOD_INSTALL_GRUB_LIVE_REVERT: &str = "v1.install.grub_live_revert";
+
 /// Plano do pendrive otimizado (espaço/deps — read-only).
 pub const METHOD_INSTALL_SMALL_USB_PLAN: &str = "v1.install.small_usb_plan";
 
@@ -89,6 +95,8 @@ pub const PRIVILEGED_METHODS: &[&str] = &[
     METHOD_INSTALL_PARTITION_PREPARE,
     METHOD_INSTALL_PARTITION_ARM_BOOT,
     METHOD_INSTALL_GPARTED_STICK,
+    METHOD_INSTALL_GRUB_LIVE_PREPARE,
+    METHOD_INSTALL_GRUB_LIVE_REVERT,
 ];
 
 /// Métodos que serão destrutivos no futuro (wipe/format/deploy) — recusados

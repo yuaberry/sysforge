@@ -55,6 +55,22 @@ pub fn find_gparted_iso() -> Option<PathBuf> {
     None
 }
 
+/// Tamanho REAL de um dispositivo de bloco — `metadata().blocks()` retorna 0
+/// para device nodes (bug real pego em campo), então usamos o lsblk -b.
+pub fn device_size_bytes(dev: &str) -> Option<u64> {
+    let exec = Executor::default();
+    let spec = CommandSpec::new("lsblk")
+        .arg("-b")
+        .arg("-d")
+        .arg("-n")
+        .arg("-o")
+        .arg("SIZE")
+        .arg(dev)
+        .timeout(std::time::Duration::from_secs(15));
+    let r = exec.run_readonly(spec).ok()?;
+    r.stdout.trim().parse::<u64>().ok()
+}
+
 /// Plano honesto: a ISO cabe no pendrive?
 pub fn plan(stick: &str) -> Result<GpartedStick, SysforgeError> {
     let iso = find_gparted_iso().ok_or_else(|| {
@@ -69,8 +85,8 @@ pub fn plan(stick: &str) -> Result<GpartedStick, SysforgeError> {
         ))
     })?;
     let iso_bytes = std::fs::metadata(&iso).map(|m| m.len()).unwrap_or(0);
-    use std::os::unix::fs::MetadataExt;
-    let stick_bytes = std::fs::metadata(Path::new(stick)).map(|m| m.blocks() as u64 * 512).unwrap_or(0);
+    // lsblk -b: tamanho real do dispositivo (blocks() = 0 em device nodes).
+    let stick_bytes = device_size_bytes(stick).unwrap_or(0);
     Ok(GpartedStick {
         iso_path: iso.display().to_string(),
         iso_bytes,

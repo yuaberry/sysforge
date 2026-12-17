@@ -103,7 +103,7 @@ pub fn plan(stick: &str, edition_index: u32) -> Result<SmallUsbPlan, SysforgeErr
     // Cache SÓ conta se estiver ÍNTEGRO — arquivo com flag WRITE_IN_PROGRESS
     // (export morto no meio) produziria pendrive corrompido e boot falho.
     let esd_cached = esd_is_valid(&esd_path);
-    let stick_size = fs_bytes(Path::new(stick));
+    let stick_size = crate::windows::resizeusb::device_size_bytes(stick).unwrap_or_else(|| fs_bytes(Path::new(stick)));
     // Cache válido = tamanho REAL (promessa verdadeira); senão estimativa
     // honesta da compressão SÓLIDA oficial (~2,6 GB p/ edição Pro).
     let esd_size = if esd_cached {
