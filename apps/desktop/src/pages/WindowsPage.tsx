@@ -36,6 +36,7 @@ export default function WindowsPage() {
   const efi = useBackend<EfiBootState>('get_efi_state');
   const [action, setAction] = useState<ActionState>({ kind: 'idle' });
   const [media, setMedia] = useState<RemovableMedia[]>([]);
+  const [smallStick, setSmallStick] = useState('');
   const [disk, setDisk] = useState<DiskBootReadiness | null>(null);
   const [cd, setCd] = useState<Countdown>(null);
 
@@ -235,6 +236,47 @@ export default function WindowsPage() {
     }
   }
 
+  /** FASE 1 (pendrive de 4 GB): grava o GParted Live no pendrive para o usuário
+   *  liberar espaço encolhendo a partição do sistema. Depois disso, o método
+   *  PARTIÇÃO (cartão acima) passa a ter espaço e completa a instalação. */
+  async function launchGparted() {
+    if (!smallStick) {
+      setAction({ kind: 'err', error: { code: 'SF-BOOT-006', message: 'Conecte o pendrive primeiro.' } });
+      return;
+    }
+    if (!window.confirm(
+      `Gravar o GParted Live em ${smallStick}?\n\n` +
+      'Isto APAGA o conteúdo do pendrive (a ISO do GParted, ~0,7 GB, cabe em qualquer pendrive).\n' +
+      'Depois: reinicie pelo pendrive → no GParted, redimensione a partição do sistema para criar espaço livre →\n' +
+      'reinicie de volta ao Mint → use o cartão "Partição dedicada" aqui no app.\n\nProsseguir?',
+    )) return;
+    try {
+      setAction({ kind: 'working', msg: 'Solicitando privilégio (polkit pode pedir sua senha)…' });
+      await daemonCall('ensure_system_daemon', {});
+      setAction({ kind: 'working', msg: 'Gravando GParted Live no pendrive (dd, ~1 min)…' });
+      const r = await daemonCall('v1.install.gparted_stick', { device: smallStick, confirm: true });
+      if (r && typeof r === 'object' && (r as any).error) throw new Error((r as any).error.message);
+      setAction({ kind: 'ok', msg: 'GParted Live gravado — o pendrive boota nativamente.' });
+
+      // Armarr BootNext para a entrada removível (se apareceu no firmware).
+      const efiNow = await backend<EfiBootState>('get_efi_state', {}).catch(() => null);
+      const usb = efiNow?.entries.find(
+        (e) => (e.name.toLowerCase().includes('usb') || e.name.toLowerCase().includes('removable')) &&
+               (e.device_path ?? '').includes('VenMsg'),
+      );
+      if (usb) {
+        setAction({ kind: 'working', msg: `Armando BootNext → ${usb.id}…` });
+        await daemonCall('v1.boot.set_next', { entry_id: usb.id, confirm: true });
+        setAction({ kind: 'ok', msg: `BootNext armado → ${usb.id}. Reiniciando em 5s — entre no GParted pelo pendrive.` });
+        setCd({ mode: 'reboot', secs: 5 });
+      } else {
+        setAction({ kind: 'ok', msg: 'Pronto: reinicie e escolha o pendrive no menu de boot (F12/F9) para entrar no GParted.' });
+      }
+    } catch (e) {
+      setAction({ kind: 'err', error: toBackendError(e) });
+    }
+  }
+
   /** MÉTODO PARTIÇÃO — cria partição FAT32 no próprio disco (sem pendrive).
    *  Prevenção obrigatória: a mídia vai DENTRO da partição; o unattend NÃO
    *  leva full-wipe (senão o setup apagaria o disco inteiro, inclusive a
@@ -428,6 +470,43 @@ export default function WindowsPage() {
             <p className="dim">
               O único caminho que <b>completa a instalação</b> é mídia de boot FAT32 padrão num
               pendrive — é o que o botão principal prepara automaticamente.
+            </p>
+          </Card>
+
+          {/* CARD: FASE 1 — GParted Live no pendrive (libera espaço no disco) */}
+          <Card title="Fase 1 · Liberar espaço no disco (GParted Live)" tag="para pendrive de 4 GB">
+            <p className="dim">
+              A mídia completa do Windows 11 são <b>5,70 GiB</b> — não cabe em 3,63 GiB, e nenhuma
+              compressão muda isso. <b>Mas o GParted Live (0,67 GiB) cabe no seu pendrive de 4 GB!</b>
+            </p>
+            <p className="hint">
+              <b>O plano em 2 fases (funciona com QUALQUER pendrive):</b><br />
+              1. Grave o GParted Live no pendrive (abaixo) → reinicie por ele → <b>encolha a partição do
+              Mint e crie ~10 GB livres</b> → reinicie de volta ao Mint<br />
+              2. No cartão <b>“Partição dedicada”</b> abaixo: o app cria a partião FAT32 nesse espaço,
+              copia a mídia do Windows <b>para dentro dela</b> e faz o boot automático → instala
+            </p>
+            <div className="form-row">
+              <label>Pendrive</label>
+              <select value={smallStick} onChange={(e) => setSmallStick(e.target.value)}>
+                <option value="">— conecte o pendrive —</option>
+                {media.map((m) => (
+                  <option key={m.name} value={'/dev/' + m.name}>
+                    /dev/{m.name} · {fmtBytes(m.size_bytes)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="btn-row">
+              <button disabled={!smallStick} onClick={() => launchGparted()}>
+                💿 Gravar GParted Live no pendrive e reiniciar
+              </button>
+            </div>
+            <p className="foot-note">
+              A ISO do GParted precisa estar em ~/Downloads
+              {checklist.data.isos.some((i) => i.name.toLowerCase().includes('gparted'))
+                ? ' ✓ (encontrada: ' + checklist.data.isos.find((i) => i.name.toLowerCase().includes('gparted'))!.name + ')'
+                : ' — baixe em gparted.org/download.php (~0,7 GB)'}
             </p>
           </Card>
 

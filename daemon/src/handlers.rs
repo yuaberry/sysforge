@@ -20,6 +20,7 @@ use sysforge_core::ipc::protocol::{
     METHOD_INSTALL_DISK_READINESS, METHOD_INSTALL_DISK_PREPARE, METHOD_INSTALL_DISK_ARM, METHOD_INSTALL_DISK_REVERT,
     METHOD_INSTALL_SMALL_USB_BUILD, METHOD_INSTALL_SMALL_USB_PLAN,
     METHOD_INSTALL_PARTITION_PREPARE, METHOD_INSTALL_PARTITION_ARM_BOOT,
+    METHOD_INSTALL_GPARTED_STICK,
     METHOD_SYSTEM_REBOOT, PROTOCOL_VERSION,
 };
 use sysforge_core::power;
@@ -230,6 +231,14 @@ fn handle(req: &Request, cfg: &Config, _peer: &Peer) -> Result<serde_json::Value
             let disk = require_str(req, "disk")?;
             let n = req.params.get("partition_number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             sysforge_core::windows::partmethod::arm_boot_entry(&exec, &disk, n)
+        }
+
+        // ── FASE 1 (qualquer pendrive): GParted Live para liberar espaço ──
+        METHOD_INSTALL_GPARTED_STICK => {
+            require_confirm(req)?;
+            let dev = require_str(req, "device")?;
+            let identity = sysforge_core::disk::DiskIdentity::probe(&exec, &dev)?;
+            sysforge_core::windows::resizeusb::write_stick(&exec, &identity)
         }
 
         METHOD_BOOT_REMOVE_ENTRY => {

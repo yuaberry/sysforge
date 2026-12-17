@@ -60,6 +60,10 @@ pub const METHOD_INSTALL_PARTITION_PREPARE: &str = "v1.install.partition_prepare
 /// Cria a entrada EFI na partição e arma BootNext one-shot. Privilegiado.
 pub const METHOD_INSTALL_PARTITION_ARM_BOOT: &str = "v1.install.partition_arm_boot";
 
+/// FASE 1 (pendrive pequeno): grava o GParted Live no pendrive para liberar
+/// espaço no disco. DESTRUTIVO no pendrive — confirm obrigatório.
+pub const METHOD_INSTALL_GPARTED_STICK: &str = "v1.install.gparted_stick";
+
 /// Plano do pendrive otimizado (espaço/deps — read-only).
 pub const METHOD_INSTALL_SMALL_USB_PLAN: &str = "v1.install.small_usb_plan";
 
@@ -84,6 +88,7 @@ pub const PRIVILEGED_METHODS: &[&str] = &[
     METHOD_INSTALL_SMALL_USB_BUILD,
     METHOD_INSTALL_PARTITION_PREPARE,
     METHOD_INSTALL_PARTITION_ARM_BOOT,
+    METHOD_INSTALL_GPARTED_STICK,
 ];
 
 /// Métodos que serão destrutivos no futuro (wipe/format/deploy) — recusados
